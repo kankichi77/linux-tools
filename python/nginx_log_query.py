@@ -16,6 +16,7 @@ from pathlib import Path
 # Default log directory
 LOG_DIR = "/var/log/nginx"
 LOG_PATTERN = "access.log*"
+OUTPUT_DIR = Path("nginx_log_results")
 
 # Regex for standard Nginx combined log format
 # Example: 1.2.3.4 - - [17/Dec/2026:14:22:01 +0800] "GET /path/to/file HTTP/1.1" 200 1234 "-" "Mozilla/..."
@@ -169,7 +170,9 @@ def query_interactive(entries: list[dict]):
         export = input("\nExport full results to file? [y/N]: ").strip().lower()
         if export == "y":
             default_name = f"results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-            outfile = input(f"Filename [{default_name}]: ").strip() or default_name
+            filename = Path(input(f"Filename [{default_name}]: ").strip() or default_name).name
+            OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+            outfile = OUTPUT_DIR / filename
             with open(outfile, "w") as f:
                 f.write(f"{'Timestamp':<25} {'IP':<20} {'Method':<7} {'Status':<6} Path\n")
                 for e in results:
