@@ -2,7 +2,7 @@
 """
 Interactive Nginx Access Log Query Tool
 
-Allows filtering by date range, IP address, and requested path/URL.
+Allows filtering by date range, IP address, HTTP method, requested path/URL, and status.
 Shows: timestamp | IP | method | path | status
 """
 
@@ -99,7 +99,7 @@ def query_interactive(entries: list[dict]):
 
     print("=" * 60)
     print("Interactive Nginx Log Query")
-    print("Filters: date range, IP (exact or partial), path contains")
+    print("Filters: date range, IP (exact or partial), method, path contains, status")
     print("Type 'q' at any prompt to quit.")
     print("=" * 60)
 
@@ -111,6 +111,7 @@ def query_interactive(entries: list[dict]):
         end = prompt_date("End date (inclusive)")
 
         ip_filter = input("IP address (partial match OK, empty for all): ").strip()
+        method_filter = input("Method (e.g. GET, POST, empty for all): ").strip().upper()
         path_filter = input("Path contains (empty for all): ").strip().lower()
         status_filter = input("Status code (e.g. 200, 404, empty for all): ").strip()
 
@@ -124,6 +125,9 @@ def query_interactive(entries: list[dict]):
                 continue
             # IP
             if ip_filter and ip_filter not in e["ip"]:
+                continue
+            # Method
+            if method_filter and e["method"].upper() != method_filter:
                 continue
             # Path
             if path_filter and path_filter not in e["path"].lower():
@@ -164,7 +168,8 @@ def query_interactive(entries: list[dict]):
         # Optional export
         export = input("\nExport full results to file? [y/N]: ").strip().lower()
         if export == "y":
-            outfile = input("Filename [results.txt]: ").strip() or "results.txt"
+            default_name = f"results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+            outfile = input(f"Filename [{default_name}]: ").strip() or default_name
             with open(outfile, "w") as f:
                 f.write(f"{'Timestamp':<25} {'IP':<20} {'Method':<7} {'Status':<6} Path\n")
                 for e in results:
