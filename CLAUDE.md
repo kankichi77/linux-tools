@@ -15,6 +15,7 @@ top-level directory as its own unrelated mini-tool.
 - `run-apt/install.sh` — writes a `run-apt.sh` helper into `$HOME/.local/bin` that runs `apt-get update && apt-get upgrade -y`. **Must be sourced, not executed** (`. ./install.sh`), because it re-sources `~/.profile` to pick up the new PATH entry.
 - `python/randgen.py` — standalone CLI random-string generator. Run: `python3 python/randgen.py -l <length> -c <chars>`. `-c` is a flag-string where `1`=digits, `A`=uppercase, `a`=lowercase, `;`=symbols (default `1Aa`).
 - `python/django/myutils.py` — a snippet library of Django/Python helpers (HTML tag stripping, month-boundary dates, currency/percent formatting, JSON). Depends on `django`; intended to be dropped into a Django project, not run on its own.
+- `django-deploy/` — generic Ubuntu EC2 bootstrap for a Django site: `deploy.sh` installs apt packages, Nginx, Gunicorn, Let's Encrypt, and a GitHub Actions self-hosted runner. See `django-deploy/README.md`.
 
 ## Working here
 

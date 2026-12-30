@@ -1,0 +1,19 @@
+[Unit]
+Description=__SERVICE_NAME__ Gunicorn daemon
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=__APP_DIR__
+EnvironmentFile=__ENV_FILE__
+ExecStart=__APP_DIR__/.venv/bin/python3 -m gunicorn \
+    --workers 3 \
+    --bind unix:/run/__SERVICE_NAME__/gunicorn.sock \
+    --umask 007 \
+    __WSGI_MODULE__
+RuntimeDirectory=__SERVICE_NAME__
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
