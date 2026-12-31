@@ -16,6 +16,14 @@ if [[ -z "${APP_DIR}" ]]; then
     exit 1
 fi
 
+# www-data must be able to walk from / to APP_DIR. Home directories are
+# often 750, which makes systemd fail with status=200/CHDIR.
+path="$(cd "${APP_DIR}" && pwd)"
+while [[ "${path}" != "/" ]]; do
+    chmod o+x "${path}"
+    path="$(dirname "${path}")"
+done
+
 mkdir -p "${MEDIA_DIR}"
 
 chown "${DEPLOY_USER}:www-data" "${APP_DIR}"

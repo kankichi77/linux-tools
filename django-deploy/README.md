@@ -164,6 +164,7 @@ That installs requirements, checks settings, migrates, collects static files whe
 | Settings check failed | `settings.py` must read `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS` |
 | Deploy job queued forever | Runner offline: `sudo /home/ubuntu/actions-runner-<service>/svc.sh status` |
 | Gunicorn `status=203/EXEC` | `.venv/bin` lost execute bits; re-run `deploy.sh` |
+| Gunicorn `status=200/CHDIR` | `www-data` cannot enter the app directory. Home dirs are often `750`. Re-run `deploy.sh`, or `sudo chmod o+x` on each parent of the app path |
 | Certificate failed | DNS must point at this instance; ports 80 and 443 must be open |
 | `manage.py` not found | Pass `--app-subdir` |
 
