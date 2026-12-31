@@ -3,19 +3,18 @@
 # Safe to re-run. Installed as /usr/local/sbin/<service>-fix-perms.
 #
 # Usage:
-#   fix-permissions.sh APP_DIR [DEPLOY_USER]
+#   fix-permissions.sh APP_DIR [DEPLOY_USER] [MEDIA_DIR]
 
 set -euo pipefail
 
 APP_DIR="${1:-${APP_DIR:-}}"
 DEPLOY_USER="${2:-${DEPLOY_USER:-ubuntu}}"
+MEDIA_DIR="${3:-${MEDIA_ROOT:-${APP_DIR}/media}}"
 
 if [[ -z "${APP_DIR}" ]]; then
-    echo "Usage: fix-permissions.sh APP_DIR [DEPLOY_USER]" >&2
+    echo "Usage: fix-permissions.sh APP_DIR [DEPLOY_USER] [MEDIA_DIR]" >&2
     exit 1
 fi
-
-MEDIA_DIR="${APP_DIR}/media"
 
 mkdir -p "${MEDIA_DIR}"
 

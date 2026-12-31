@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# Sync a Django checkout onto this host, install deps, migrate, and restart.
-# GitHub Actions calls the installed wrapper after actions/checkout.
+# Install local dependencies, migrate, collect static files, and restart.
+# The app stays in APP_DIR. This script does not copy or fetch code.
 #
 # Usage:
-#   app-deploy.sh --config /etc/django-deploy/SERVICE.conf [SOURCE_CHECKOUT]
+#   app-deploy.sh --config /etc/django-deploy/SERVICE.conf
 
 set -euo pipefail
 
 CONFIG=""
-SOURCE_CHECKOUT=""
 
 usage() {
     cat <<'EOF'
-Usage: app-deploy.sh --config PATH [SOURCE_CHECKOUT]
+Usage: app-deploy.sh --config PATH
 
   --config PATH        Deploy config written by deploy.sh
-  SOURCE_CHECKOUT      Repo checkout to sync from (default: SOURCE_REPO in the config)
 EOF
 }
 
@@ -29,18 +27,10 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
-        --)
-            shift
-            break
-            ;;
-        -*)
+        *)
             echo "Unknown option: $1" >&2
             usage >&2
             exit 1
-            ;;
-        *)
-            SOURCE_CHECKOUT="$1"
-            shift
             ;;
     esac
 done
@@ -61,79 +51,63 @@ fi
 source "${CONFIG}"
 
 : "${DEPLOY_USER:?}"
-: "${SOURCE_REPO:?}"
 : "${APP_DIR:?}"
 : "${ENV_FILE:?}"
 : "${SERVICE_NAME:?}"
 : "${PYTHON_BIN:?}"
-APP_SUBDIR="${APP_SUBDIR:-}"
+: "${SETTINGS_MODULE:?}"
 PERMS_HELPER="${PERMS_HELPER:-/usr/local/sbin/${SERVICE_NAME}-fix-perms}"
+CHECK_SETTINGS="${CHECK_SETTINGS:-/usr/local/lib/django-deploy/check_settings.py}"
 
-if [[ -z "${SOURCE_CHECKOUT}" ]]; then
-    SOURCE_CHECKOUT="${SOURCE_REPO}"
-fi
-
-if [[ -n "${APP_SUBDIR}" ]]; then
-    SOURCE_APP="${SOURCE_CHECKOUT}/${APP_SUBDIR}"
-else
-    SOURCE_APP="${SOURCE_CHECKOUT}"
-fi
-
-if [[ ! -f "${SOURCE_APP}/manage.py" ]]; then
-    echo "Error: ${SOURCE_APP}/manage.py not found." >&2
+if [[ ! -f "${APP_DIR}/manage.py" ]]; then
+    echo "Error: ${APP_DIR}/manage.py not found." >&2
     exit 1
 fi
 
 REQUIREMENTS=""
-if [[ -f "${SOURCE_APP}/requirements.txt" ]]; then
+if [[ -f "${APP_DIR}/requirements.txt" ]]; then
     REQUIREMENTS="${APP_DIR}/requirements.txt"
-elif [[ -f "${SOURCE_CHECKOUT}/requirements.txt" ]]; then
-    REQUIREMENTS="${SOURCE_CHECKOUT}/requirements.txt"
+elif [[ -n "${SOURCE_REPO:-}" && -f "${SOURCE_REPO}/requirements.txt" ]]; then
+    REQUIREMENTS="${SOURCE_REPO}/requirements.txt"
 fi
 
-echo "==> Syncing ${SOURCE_APP} -> ${APP_DIR}"
-mkdir -p "${APP_DIR}"
-rsync -az --delete \
-    --exclude '.git' \
-    --exclude '.venv' \
-    --exclude 'venv' \
-    --exclude 'db.sqlite3' \
-    --exclude '*.sqlite3' \
-    --exclude '.env' \
-    --exclude 'media' \
-    --exclude 'staticfiles' \
-    --exclude '__pycache__' \
-    --exclude '*.pyc' \
-    "${SOURCE_APP}/" "${APP_DIR}/"
-
-if [[ -n "${SOURCE_CHECKOUT}" && -f "${SOURCE_CHECKOUT}/requirements.txt" && ! -f "${APP_DIR}/requirements.txt" ]]; then
-    cp "${SOURCE_CHECKOUT}/requirements.txt" "${APP_DIR}/requirements.txt"
-    REQUIREMENTS="${APP_DIR}/requirements.txt"
+if [[ -z "${REQUIREMENTS}" ]]; then
+    echo "Error: requirements.txt not found." >&2
+    exit 1
 fi
 
 echo "==> Installing Python dependencies"
 cd "${APP_DIR}"
 "${PYTHON_BIN}" -m venv .venv
 .venv/bin/pip install --upgrade pip
-if [[ -n "${REQUIREMENTS}" && -f "${REQUIREMENTS}" ]]; then
-    .venv/bin/pip install -r "${REQUIREMENTS}"
-elif [[ -f "${APP_DIR}/requirements.txt" ]]; then
-    .venv/bin/pip install -r "${APP_DIR}/requirements.txt"
-else
-    echo "Error: requirements.txt not found." >&2
-    exit 1
-fi
+.venv/bin/pip install -r "${REQUIREMENTS}"
 if ! .venv/bin/python -c 'import gunicorn' >/dev/null 2>&1; then
     echo "    gunicorn missing from requirements; installing it"
     .venv/bin/pip install gunicorn
 fi
 
-if [[ -f "${ENV_FILE}" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "${ENV_FILE}"
-    set +a
+if [[ ! -f "${ENV_FILE}" ]]; then
+    echo "Error: ${ENV_FILE} is missing. Run deploy.sh first." >&2
+    exit 1
 fi
+
+set -a
+# shellcheck disable=SC1090
+source "${ENV_FILE}"
+set +a
+
+echo "==> Checking Django settings against the environment"
+if [[ ! -f "${CHECK_SETTINGS}" ]]; then
+    echo "Error: ${CHECK_SETTINGS} is missing. Run deploy.sh to reinstall it." >&2
+    exit 1
+fi
+SETTINGS_OUTPUT="$(
+    APP_DIR="${APP_DIR}" \
+    DJANGO_SETTINGS_MODULE="${SETTINGS_MODULE}" \
+    "${APP_DIR}/.venv/bin/python" "${CHECK_SETTINGS}"
+)"
+STATIC_ROOT="$(printf '%s\n' "${SETTINGS_OUTPUT}" | sed -n 's/^STATIC_ROOT=//p')"
+MEDIA_ROOT="$(printf '%s\n' "${SETTINGS_OUTPUT}" | sed -n 's/^MEDIA_ROOT=//p')"
 
 echo "==> Migrating and collecting static files"
 .venv/bin/python manage.py migrate --noinput
@@ -142,13 +116,18 @@ if [[ -n "$(find "${APP_DIR}" -path '*/locale/*/LC_MESSAGES' -not -path '*/.venv
         .venv/bin/python manage.py compilemessages || true
     fi
 fi
-.venv/bin/python manage.py collectstatic --noinput
+if [[ -n "${STATIC_ROOT}" ]]; then
+    .venv/bin/python manage.py collectstatic --noinput
+else
+    echo "    STATIC_ROOT is unset; skipping collectstatic"
+fi
 
 echo "==> Fixing permissions and restarting ${SERVICE_NAME}"
 if [[ -x "${PERMS_HELPER}" ]]; then
-    sudo "${PERMS_HELPER}"
+    sudo "${PERMS_HELPER}" "${APP_DIR}" "${DEPLOY_USER}" "${MEDIA_ROOT}"
 else
-    echo "Warning: ${PERMS_HELPER} is missing; run deploy.sh to reinstall it." >&2
+    echo "Error: ${PERMS_HELPER} is missing; run deploy.sh to reinstall it." >&2
+    exit 1
 fi
 
 if [[ -d "${APP_DIR}/.venv/bin" ]]; then

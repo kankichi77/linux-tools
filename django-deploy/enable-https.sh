@@ -5,10 +5,11 @@
 #   - DNS for the hostname points to this server
 #   - HTTP already works (port 80)
 #   - EC2 security group allows inbound TCP 443
+#   - --email or CERTBOT_EMAIL is set
 #
 # Example:
 #   ./enable-https.sh --hostname app.example.com --email you@example.com
-#   ./enable-https.sh --hostname www.example.com --extra-hostnames example.com
+#   ./enable-https.sh --hostname www.example.com --extra-hostnames example.com --email you@example.com
 
 set -euo pipefail
 
@@ -19,14 +20,14 @@ DRY_RUN=0
 
 usage() {
     cat <<'EOF'
-Usage: enable-https.sh --hostname NAME [options]
+Usage: enable-https.sh --hostname NAME --email ADDRESS [options]
 
 Required:
   --hostname NAME          Primary domain for the certificate
+  --email ADDRESS          Let's Encrypt contact email (or set CERTBOT_EMAIL)
 
 Options:
   --extra-hostnames LIST   Comma-separated additional names (e.g. example.com)
-  --email ADDRESS          Let's Encrypt contact email (or set CERTBOT_EMAIL)
   --dry-run                Test certbot without issuing a real certificate
   -h, --help               Show this help
 EOF
@@ -68,6 +69,12 @@ if [[ -z "${HOSTNAME}" ]]; then
     exit 1
 fi
 
+if [[ -z "${EMAIL}" ]]; then
+    echo "Error: --email or CERTBOT_EMAIL is required before HTTPS changes." >&2
+    usage >&2
+    exit 1
+fi
+
 DOMAINS=(-d "${HOSTNAME}")
 if [[ -n "${EXTRA_HOSTNAMES}" ]]; then
     IFS=',' read -ra EXTRA <<< "${EXTRA_HOSTNAMES}"
@@ -97,15 +104,15 @@ fi
 # --keep-until-expiring reinstalls an existing cert into Nginx after deploy.sh
 # rewrites the HTTP-only site file. A new cert is issued only when none exists
 # or renewal is due.
-CERTBOT_ARGS=(--nginx --agree-tos --redirect --non-interactive --keep-until-expiring "${DOMAINS[@]}")
-if [[ -n "${EMAIL}" ]]; then
-    CERTBOT_ARGS+=(--email "${EMAIL}")
-elif [[ -d "/etc/letsencrypt/live/${HOSTNAME}" ]]; then
-    CERTBOT_ARGS+=(--register-unsafely-without-email)
-else
-    echo "Error: --email or CERTBOT_EMAIL is required to issue the first certificate." >&2
-    exit 1
-fi
+CERTBOT_ARGS=(
+    --nginx
+    --agree-tos
+    --redirect
+    --non-interactive
+    --keep-until-expiring
+    --email "${EMAIL}"
+    "${DOMAINS[@]}"
+)
 if [[ "${DRY_RUN}" -eq 1 ]]; then
     CERTBOT_ARGS+=(--dry-run)
 fi

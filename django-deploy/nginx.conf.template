@@ -8,14 +8,9 @@ server {
 
     client_max_body_size 12M;
 
-    location /static/ {
-        alias __APP_DIR__/staticfiles/;
-        expires 30d;
-        add_header Cache-Control "public";
-    }
-
+__STATIC_LOCATION__
     location /media/ {
-        alias __APP_DIR__/media/;
+        alias __MEDIA_ROOT__/;
         expires 7d;
         add_header Cache-Control "public";
     }
